@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Garden Planner</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<style>
+  #map { height: 420px; border-radius: 8px; margin-bottom: 16px; }
+  :root { --bp: #12355b; --line: #dbe9ff; --dim: #8fb3e0; --accent: #ffd166; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.4 system-ui, sans-serif; background: #f4f6f8; color: #1d2733; }
+  header { padding: 16px 20px; background: #fff; border-bottom: 1px solid #dde3ea; }
+  h1 { margin: 0; font-size: 20px; }
+  main { max-width: 900px; margin: 0 auto; padding: 20px; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+  .tabs button { padding: 8px 14px; border: 1px solid #c5ced8; background: #fff; border-radius: 6px; cursor: pointer; font: inherit; }
+  .tabs button[aria-selected="true"] { background: var(--bp); color: #fff; border-color: var(--bp); }
+  form { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; align-items: center; }
+  input, select { padding: 8px 10px; border: 1px solid #c5ced8; border-radius: 6px; font: inherit; }
+  input[type="text"] { flex: 1; min-width: 240px; }
+  input[type="number"] { width: 70px; }
+  form button { padding: 8px 14px; border: 0; background: var(--bp); color: #fff; border-radius: 6px; font: inherit; cursor: pointer; }
+  form button:disabled { opacity: .6; cursor: wait; }
+  .status { min-height: 1.4em; color: #4a5a6b; margin: 0 0 10px; }
+  .status.error { color: #b42318; }
+  svg.blueprint { width: 100%; height: auto; background: var(--bp); border-radius: 8px; display: block; }
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 8px; font-size: 13px; color: #4a5a6b; }
+  .legend i { display: inline-block; width: 14px; height: 10px; margin-right: 5px; vertical-align: middle; border: 1px solid #12355b; }
+  .facts { margin-top: 10px; }
+  .attribution { font-size: 12px; color: #6b7a8a; margin-top: 8px; }
+  [hidden] { display: none !important; }
+  header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .goal-chip { padding: 6px 12px; border: 1px solid #c5ced8; background: #fff; border-radius: 999px; font: inherit; cursor: pointer; }
+  dialog { border: 0; border-radius: 12px; padding: 24px; max-width: 460px; box-shadow: 0 10px 40px #0003; }
+  dialog::backdrop { background: #12355b88; }
+  dialog h2 { margin: 0 0 4px; font-size: 20px; }
+  dialog p { margin: 0 0 16px; color: #4a5a6b; }
+  .goals { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .goals button { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 16px 8px; font-size: 28px; border: 1px solid #c5ced8; background: #fff; color: #1d2733; border-radius: 10px; cursor: pointer; }
+  .goals button span { font-size: 15px; }
+  .goals button:hover, .goals button:focus-visible { border-color: var(--bp); background: #eef4fb; }
+  .suggest { margin-top: 14px; padding: 14px 16px; background: #fff; border: 1px solid #dde3ea; border-radius: 8px; }
+  .suggest h3 { margin: 0 0 6px; font-size: 16px; }
+  .suggest p { margin: 0 0 8px; }
+  .suggest ul { margin: 0; padding-left: 0; list-style: none; columns: 2; }
+  .suggest li { margin: 2px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Garden Planner <small style="font-weight:400;color:#6b7a8a">prototype</small></h1>
+  <button id="goalBtn" class="goal-chip" type="button">Choose a goal</button>
+</header>
+
+<dialog id="goalDialog" aria-labelledby="goalTitle">
+  <form method="dialog">
+    <h2 id="goalTitle">What do you want to grow?</h2>
+    <p>Your suggestions are tailored to this. You can change it any time.</p>
+    <div class="goals">
+      <button value="vegetables">🥕<span>Vegetables</span></button>
+      <button value="fruits">🍓<span>Fruits</span></button>
+      <button value="herbs">🌿<span>Herbs</span></button>
+      <button value="flowers">🌼<span>Flowers &amp; pollinators</span></button>
+    </div>
+  </form>
+</dialog>
+<main>
+  <div class="tabs" role="tablist">
+    <button role="tab" aria-selected="true" data-tab="outdoor">Outdoor (my address)</button>
+    <button role="tab" aria-selected="false" data-tab="indoor">Indoor garden</button>
+  </div>
+
+  <section id="outdoor" role="tabpanel">
+    <form id="addressForm">
+      <label for="address" hidden>Address</label>
+      <input id="address" type="text" placeholder="e.g. 10 Downing Street, London" required autocomplete="street-address">
+      <select id="radius" aria-label="Area around the address">
+        <option value="40">40 m around</option>
+        <option value="70" selected>70 m around</option>
+        <option value="120">120 m around</option>
+      </select>
+      <button type="submit">Show blueprint</button>
+    </form>
+    <p id="status" class="status" role="status"></p>
+    <div id="map" hidden></div>
+    <svg id="siteBlueprint" class="blueprint" hidden></svg>
+    <div class="legend" id="siteLegend" hidden>
+      <span><i style="background:#ffd16655;border-color:#ffd166"></i>Your building</span>
+      <span><i style="background:#57cc99;border-color:#57cc99"></i>Greenery on your lot (garden?)</span>
+      <span><i style="background:#57cc9955;border-color:#57cc9955"></i>Other greenery</span>
+      <span><i style="background:#dbe9ff22;border-color:#dbe9ff"></i>Other buildings</span>
+      <span><i style="background:#57cc9955;border-color:#57cc99"></i>Mapped park / green area</span>
+      <span><i style="background:#8fb3e0;border-color:#8fb3e0;height:3px"></i>Roads / paths</span>
+    </div>
+    <div class="facts" id="siteFacts"></div>
+    <div class="suggest" id="siteSuggest" hidden></div>
+    <h2 id="houseTitle" style="font-size:16px;margin:20px 0 8px" hidden>House outline</h2>
+    <svg id="housePlan" class="blueprint" style="max-height:70vh" hidden></svg>
+    <p class="attribution">Map data © OpenStreetMap contributors (ODbL), via Nominatim and Overpass. Imagery © Esri, Maxar, Earthstar Geographics. Greenery is estimated from photo colour and lot lines are guessed, so treat both as rough.</p>
+  </section>
+
+  <section id="indoor" role="tabpanel" hidden>
+    <form id="indoorForm">
+      <select id="preset" aria-label="Bed size">
+        <option value="2x2">2 × 2 ft</option>
+        <option value="2x3">2 × 3 ft</option>
+        <option value="4x2">4 × 2 ft</option>
+        <option value="4x4">4 × 4 ft</option>
+        <option value="custom">Custom…</option>
+      </select>
+      <span id="customSize" hidden>
+        <input id="w" type="number" min="1" max="12" value="3" aria-label="Width in feet"> ×
+        <input id="h" type="number" min="1" max="12" value="3" aria-label="Length in feet"> ft
+      </span>
+    </form>
+    <svg id="bedBlueprint" class="blueprint"></svg>
+    <div class="facts" id="bedFacts"></div>
+    <div class="suggest" id="bedSuggest" hidden></div>
+  </section>
+</main>
+
+<script>
+const NS = 'http://www.w3.org/2000/svg';
+const $ = id => document.getElementById(id);
+
+function el(tag, attrs, parent) {
+  const n = document.createElementNS(NS, tag);
+  for (const k in attrs) n.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(n);
+  return n;
+}
+
+// ---------- tabs ----------
+document.querySelectorAll('[role=tab]').forEach(btn => btn.addEventListener('click', () => {
+  document.querySelectorAll('[role=tab]').forEach(b => b.setAttribute('aria-selected', b === btn));
+  document.querySelectorAll('[role=tabpanel]').forEach(p => p.hidden = p.id !== btn.dataset.tab);
+}));
+
+// ---------- outdoor: address -> blueprint ----------
+async function geocode(address) {
+  const url = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=' + encodeURIComponent(address);
+  const res = await fetch(url, { headers: { 'Accept-Language': navigator.language } });
+  if (!res.ok) throw new Error('Address lookup failed (' + res.status + ')');
+  const [hit] = await res.json();
+  if (!hit) throw new Error('No match for that address. Try adding the city or postcode.');
+  return { lat: +hit.lat, lon: +hit.lon, name: hit.display_name };
+}
+
+async function fetchSurroundings(lat, lon, r) {
+  const key = `overpass:${lat.toFixed(5)},${lon.toFixed(5)},${r}`;
+  const cached = localStorage.getItem(key);
+  if (cached) return JSON.parse(cached);
+
+  // One global bounding box is much cheaper for Overpass than several "around" searches.
+  const dLat = r / 110540, dLon = r / (111320 * Math.cos(lat * Math.PI / 180));
+  const q = `[out:json][timeout:25][bbox:${lat - dLat},${lon - dLon},${lat + dLat},${lon + dLon}];(
+    way["building"];
+    way["highway"];
+    way["leisure"~"garden|park|playground"];
+    way["landuse"~"grass|meadow|allotments|village_green"];
+    way["natural"~"wood|scrub|grassland"];
+  );out geom;`;
+  const errors = [];
+  for (let round = 0; round < 2; round++) {
+    if (round) await new Promise(ok => setTimeout(ok, 5000));
+    for (const server of OVERPASS_SERVERS) {
+      const host = new URL(server).host;
+      try {
+        const res = await fetch(server, { method: 'POST', body: 'data=' + encodeURIComponent(q) });
+        if (!res.ok) { errors.push(`${host}: ${res.status}`); continue; }
+        const text = await res.text();
+        if (!text.startsWith('{')) { errors.push(`${host}: error page`); continue; }
+        const json = JSON.parse(text);
+        // Overpass reports timeouts as 200 + "remark" with no data; treat that as a failure too.
+        if (json.remark && !json.elements.length) { errors.push(`${host}: ${json.remark.slice(0, 60)}`); continue; }
+        const elements = json.elements.filter(e => e.geometry);
+        try { localStorage.setItem(key, JSON.stringify(elements)); } catch { /* storage full: just skip caching */ }
+        return elements;
+      } catch (err) {
+        errors.push(`${host}: ${err.message}`);
+      }
+    }
+  }
+  throw new Error('Map data servers are busy, try again in a minute. (' + errors.join('; ') + ')');
+}
+
+// Public Overpass servers share a per-IP rate limit, so fall back to mirrors in order.
+const OVERPASS_SERVERS = [
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter',
+  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+];
+
+// Local flat projection in metres around the address; fine at a few hundred metres.
+function projector(lat0, lon0) {
+  const kx = 111320 * Math.cos(lat0 * Math.PI / 180), ky = 110540;
+  return p => [(p.lon - lon0) * kx, -(p.lat - lat0) * ky];
+}
+
+function pointInPolygon([x, y], pts) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [xi, yi] = pts[i], [xj, yj] = pts[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+function polygonArea(pts) {
+  let s = 0;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) s += pts[j][0] * pts[i][1] - pts[i][0] * pts[j][1];
+  return Math.abs(s / 2);
+}
+
+function centroidDist(pts) {
+  const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length, cy = pts.reduce((s, p) => s + p[1], 0) / pts.length;
+  return Math.hypot(cx, cy);
+}
+
+function renderSite(elements, r, project) {
+  const svg = $('siteBlueprint');
+  svg.innerHTML = '';
+  svg.setAttribute('viewBox', `${-r} ${-r} ${2 * r} ${2 * r}`);
+  const sw = r / 250; // stroke width scales with zoom
+
+  // faint 10 m grid
+  const grid = el('g', { stroke: '#dbe9ff', 'stroke-opacity': .12, 'stroke-width': sw }, svg);
+  for (let v = -Math.floor(r / 10) * 10; v <= r; v += 10) {
+    el('line', { x1: v, y1: -r, x2: v, y2: r }, grid);
+    el('line', { x1: -r, y1: v, x2: r, y2: v }, grid);
+  }
+
+  const shapes = elements.map(e => ({ tags: e.tags || {}, geo: e.geometry, pts: e.geometry.map(project) }));
+  const buildings = shapes.filter(s => s.tags.building);
+  const home = buildings.find(b => pointInPolygon([0, 0], b.pts))
+    || buildings.slice().sort((a, b) => centroidDist(a.pts) - centroidDist(b.pts))[0];
+
+  const d = pts => 'M' + pts.map(p => p.map(n => n.toFixed(2)).join(',')).join('L');
+  for (const s of shapes.filter(s => !s.tags.building && !s.tags.highway))
+    el('path', { d: d(s.pts) + 'Z', fill: '#57cc99', 'fill-opacity': .25, stroke: '#57cc99', 'stroke-width': sw }, svg);
+  for (const s of shapes.filter(s => s.tags.highway))
+    el('path', { d: d(s.pts), fill: 'none', stroke: '#8fb3e0', 'stroke-width': s.tags.highway === 'footway' ? sw * 2 : sw * 5, 'stroke-linecap': 'round', 'stroke-opacity': .7 }, svg);
+  for (const b of buildings)
+    el('path', { d: d(b.pts) + 'Z', fill: b === home ? '#ffd166' : '#dbe9ff', 'fill-opacity': b === home ? .35 : .12, stroke: b === home ? '#ffd166' : '#dbe9ff', 'stroke-width': b === home ? sw * 2.5 : sw * 1.2 }, svg);
+
+  // address pin + scale bar
+  el('circle', { cx: 0, cy: 0, r: sw * 4, fill: '#ff6b6b' }, svg);
+  const bar = r >= 100 ? 50 : 20, bx = -r + r * .06, by = r - r * .06;
+  el('line', { x1: bx, y1: by, x2: bx + bar, y2: by, stroke: '#fff', 'stroke-width': sw * 2 }, svg);
+  const t = el('text', { x: bx, y: by - sw * 4, fill: '#fff', 'font-size': r / 18, 'font-family': 'system-ui' }, svg);
+  t.textContent = bar + ' m';
+  const n = el('text', { x: r - r * .08, y: -r + r * .12, fill: '#fff', 'font-size': r / 14, 'text-anchor': 'middle', 'font-family': 'system-ui' }, svg);
+  n.textContent = 'N ↑';
+
+  svg.removeAttribute('hidden'); // SVG elements have no .hidden property
+  $('siteLegend').hidden = false;
+  return { home, shapes, buildings: buildings.length, green: shapes.filter(s => !s.tags.building && !s.tags.highway).length };
+}
+
+// ---------- satellite imagery -> greenery mask ----------
+const IMAGERY = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+const Z = 19; // ~0.2 m per pixel at mid latitudes
+const LOT_MAX_M = 30;
+
+function worldPx(lat, lon) {
+  const s = 256 * 2 ** Z, phi = lat * Math.PI / 180;
+  return [(lon + 180) / 360 * s, (1 - Math.log(Math.tan(phi) + 1 / Math.cos(phi)) / Math.PI) / 2 * s];
+}
+function fromWorldPx(x, y) {
+  const s = 256 * 2 ** Z;
+  return [Math.atan(Math.sinh(Math.PI * (1 - 2 * y / s))) * 180 / Math.PI, x / s * 360 - 180];
+}
+function loadImg(src) {
+  return new Promise(ok => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => ok(i); i.onerror = () => ok(null); i.src = src; });
+}
+
+// Excess-green index on normalised RGB: plants reflect more green than red/blue.
+// shortcut: colour threshold only, misses brown/winter lawns and counts green roofs/cars; upgrade to NDVI imagery (needs near-infrared) if accuracy matters.
+const isGreen = (r, g, b) => (2 * g - r - b) / (r + g + b || 1) > 0.08;
+
+async function detectGreen(lat, lon, r, shapes, home) {
+  const mpp = 156543.03392 * Math.cos(lat * Math.PI / 180) / 2 ** Z;
+  const half = Math.round(r / mpp), size = half * 2;
+  const [cx, cy] = worldPx(lat, lon), x0 = Math.round(cx) - half, y0 = Math.round(cy) - half;
+  const canvas = n => Object.assign(document.createElement('canvas'), { width: n, height: n });
+
+  // 1. stitch satellite tiles covering the blueprint square
+  const photo = canvas(size), pctx = photo.getContext('2d');
+  const jobs = [];
+  for (let tx = Math.floor(x0 / 256); tx <= Math.floor((x0 + size) / 256); tx++)
+    for (let ty = Math.floor(y0 / 256); ty <= Math.floor((y0 + size) / 256); ty++)
+      jobs.push(loadImg(IMAGERY.replace('{z}', Z).replace('{x}', tx).replace('{y}', ty))
+        .then(img => { if (img) pctx.drawImage(img, tx * 256 - x0, ty * 256 - y0); return !!img; }));
+  if (!(await Promise.all(jobs)).some(Boolean)) throw new Error('satellite imagery did not load');
+
+  // 2. mask out buildings and roads (drawn in metres, same frame as the blueprint)
+  const mask = canvas(size), mctx = mask.getContext('2d');
+  mctx.setTransform(1 / mpp, 0, 0, 1 / mpp, half, half);
+  mctx.lineCap = 'round';
+  for (const s of shapes) {
+    const p = new Path2D('M' + s.pts.map(q => q.join(',')).join('L'));
+    if (s.tags.building) mctx.fill(p);
+    else if (s.tags.highway) { mctx.lineWidth = /footway|path|cycleway|steps/.test(s.tags.highway) ? 2 : 7; mctx.stroke(p); }
+  }
+
+  // 3. "your lot" = ground nearer your house than any other house, within LOT_MAX_M.
+  // shortcut: lot lines guessed from house centroids; upgrade to county parcel data for real boundaries.
+  const centre = pts => [pts.reduce((a, q) => a + q[0], 0) / pts.length, pts.reduce((a, q) => a + q[1], 0) / pts.length];
+  const seeds = shapes.filter(s => s.tags.building && (s === home || polygonArea(s.pts) > 15)).map(s => ({ s, c: centre(s.pts) }));
+  const [hx, hy] = centre(home.pts);
+
+  const px = pctx.getImageData(0, 0, size, size).data, mk = mctx.getImageData(0, 0, size, size).data;
+  const out = canvas(size), octx = out.getContext('2d'), od = octx.createImageData(size, size);
+  let lotPx = 0, lotGreenPx = 0;
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const i = (y * size + x) * 4;
+    if (mk[i + 3]) continue; // built or road
+    const mx = (x - half) * mpp, my = (y - half) * mpp;
+    let inLot = Math.hypot(mx - hx, my - hy) <= LOT_MAX_M;
+    if (inLot) {
+      let best = Infinity, owner = null;
+      for (const sd of seeds) { const d = (mx - sd.c[0]) ** 2 + (my - sd.c[1]) ** 2; if (d < best) { best = d; owner = sd.s; } }
+      inLot = owner === home;
+    }
+    const green = isGreen(px[i], px[i + 1], px[i + 2]);
+    if (inLot) { lotPx++; if (green) lotGreenPx++; }
+    if (green) od.data.set([87, 204, 153, inLot ? 210 : 80], i);
+  }
+  octx.putImageData(od, 0, 0);
+
+  const [n, w] = fromWorldPx(x0, y0), [s, e] = fromWorldPx(x0 + size, y0 + size);
+  return { url: out.toDataURL(), bounds: [[s, w], [n, e]], openM2: lotPx * mpp * mpp, greenM2: lotGreenPx * mpp * mpp };
+}
+
+// ---------- interactive map ----------
+let map, mapLayer;
+function showMap(lat, lon, home, overlay) {
+  $('map').hidden = false;
+  if (!map) {
+    map = L.map('map', { maxZoom: 19 });
+    const sat = L.tileLayer(IMAGERY, { maxZoom: 19, attribution: 'Imagery © Esri, Maxar, Earthstar Geographics' }).addTo(map);
+    const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap contributors' });
+    mapLayer = L.layerGroup().addTo(map);
+    L.control.layers({ Satellite: sat, Map: osm }, { 'Greenery overlay': mapLayer }).addTo(map);
+  }
+  map.invalidateSize();
+  mapLayer.clearLayers();
+  if (overlay) L.imageOverlay(overlay.url, overlay.bounds).addTo(mapLayer);
+  L.circleMarker([lat, lon], { radius: 5, color: '#ff6b6b', fillOpacity: 1 }).addTo(mapLayer);
+  if (home) {
+    const poly = L.polygon(home.geo.map(p => [p.lat, p.lon]), { color: '#ff8c00', weight: 3, fillOpacity: .25 }).addTo(mapLayer);
+    map.fitBounds(poly.getBounds(), { padding: [120, 120], maxZoom: 19 });
+  } else {
+    map.setView([lat, lon], 19);
+  }
+}
+
+// Zoomed floor-plan view of one footprint, each wall labelled with its length.
+function renderHouse(pts) {
+  const svg = $('housePlan');
+  svg.innerHTML = '';
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const minX = Math.min(...xs), minY = Math.min(...ys);
+  const size = Math.max(Math.max(...xs) - minX, Math.max(...ys) - minY), pad = size * .2, fs = size / 28;
+  svg.setAttribute('viewBox', `${minX - pad} ${minY - pad} ${size + pad * 2} ${size + pad * 2}`);
+
+  el('path', { d: 'M' + pts.map(p => p.join(',')).join('L') + 'Z', fill: '#ffd166', 'fill-opacity': .15, stroke: '#ffd166', 'stroke-width': size / 120, 'stroke-linejoin': 'round' }, svg);
+  const label = (x, y, len) => {
+    const t = el('text', { x, y, fill: '#dbe9ff', 'font-size': fs, 'text-anchor': 'middle', 'font-family': 'system-ui' }, svg);
+    t.textContent = `${len.toFixed(1)} m (${(len * 3.281).toFixed(0)} ft)`;
+  };
+  const walls = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [ax, ay] = pts[i], [bx, by] = pts[i + 1], len = Math.hypot(bx - ax, by - ay);
+    if (len >= size / 15) walls.push({ ax, ay, bx, by, len }); // skip tiny jogs so labels don't pile up
+  }
+  if (walls.length > 12) {
+    // Curved or very detailed outline: per-wall labels would overlap, so give overall width and depth.
+    const w = Math.max(...xs) - minX, h = Math.max(...ys) - minY;
+    label(minX + w / 2, minY - fs, w);
+    label(0, 0, h);
+    svg.lastChild.setAttribute('transform', `translate(${minX - fs} ${minY + h / 2}) rotate(-90)`);
+  } else {
+    for (const { ax, ay, bx, by, len } of walls) {
+      const mx = (ax + bx) / 2, my = (ay + by) / 2;
+      let nx = (by - ay) / len, ny = -(bx - ax) / len;
+      if (pointInPolygon([mx + nx * fs, my + ny * fs], pts)) { nx = -nx; ny = -ny; } // put label outside the wall
+      let deg = Math.atan2(by - ay, bx - ax) * 180 / Math.PI;
+      if (deg > 90) deg -= 180; else if (deg < -90) deg += 180; // keep text upright
+      const x = mx + nx * fs * .9, y = my + ny * fs * .9;
+      label(x, y, len);
+      svg.lastChild.setAttribute('dominant-baseline', 'middle');
+      svg.lastChild.setAttribute('transform', `rotate(${deg.toFixed(1)} ${x} ${y})`);
+    }
+  }
+  $('houseTitle').hidden = false; svg.removeAttribute('hidden');
+}
+
+$('addressForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const btn = e.submitter, status = $('status'), r = +$('radius').value;
+  btn.disabled = true; status.className = 'status'; $('siteFacts').innerHTML = '';
+  $('houseTitle').hidden = true; $('housePlan').setAttribute('hidden', '');
+  lastGarden = null; renderOutdoorSuggest();
+  try {
+    status.textContent = 'Finding address…';
+    const place = await geocode($('address').value.trim());
+    status.textContent = 'Loading building outlines…';
+    const elements = await fetchSurroundings(place.lat, place.lon, r);
+    const info = renderSite(elements, r, projector(place.lat, place.lon));
+    let overlay = null, garden = '';
+    if (info.home) {
+      status.textContent = 'Measuring greenery from satellite imagery…';
+      try {
+        overlay = await detectGreen(place.lat, place.lon, r, info.shapes, info.home);
+        const svg = $('siteBlueprint');
+        svg.insertBefore(el('image', { href: overlay.url, x: -r, y: -r, width: 2 * r, height: 2 * r, preserveAspectRatio: 'none' }), svg.querySelector('path'));
+        const pct = overlay.openM2 ? Math.round(overlay.greenM2 / overlay.openM2 * 100) : 0;
+        garden = ` Open ground on your lot (estimated): ${overlay.openM2.toFixed(0)} m², of which ${overlay.greenM2.toFixed(0)} m² (${pct}%) looks green, likely lawn, beds or trees.`;
+      } catch (err) {
+        garden = ` Garden detection skipped: ${err.message}.`;
+      }
+    }
+    showMap(place.lat, place.lon, info.home, overlay);
+    status.textContent = place.name;
+    if (info.home) {
+      const xs = info.home.pts.map(p => p[0]), ys = info.home.pts.map(p => p[1]);
+      const w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys);
+      $('siteFacts').textContent = `Your building: about ${w.toFixed(0)} × ${h.toFixed(0)} m, footprint ${polygonArea(info.home.pts).toFixed(0)} m².` + garden;
+      renderHouse(info.home.pts);
+      if (overlay) { lastGarden = { greenM2: overlay.greenM2, openM2: overlay.openM2 }; renderOutdoorSuggest(); }
+    } else {
+      $('siteFacts').textContent = 'No building outlines are mapped here in OpenStreetMap yet.';
+    }
+  } catch (err) {
+    status.className = 'status error';
+    status.textContent = err.message;
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+// ---------- goal + plant suggestions ----------
+const GOALS = {
+  vegetables: { label: 'Vegetables', icon: '🥕' },
+  fruits: { label: 'Fruits', icon: '🍓' },
+  herbs: { label: 'Herbs', icon: '🌿' },
+  flowers: { label: 'Flowers & pollinators', icon: '🌼' },
+};
+// sqft = space one plant needs (square-foot-gardening spacing). indoor: fine under a sunny window or grow light. max: enough for one household.
+// shortcut: one static list, no climate zone or sun check; upgrade with hardiness-zone data from the address.
+const PLANTS = [
+  { goal: 'vegetables', name: 'Lettuce', icon: '🥬', sqft: 1 / 4, indoor: true },
+  { goal: 'vegetables', name: 'Spinach', icon: '🍃', sqft: 1 / 9, indoor: true },
+  { goal: 'vegetables', name: 'Radish', icon: '🔴', sqft: 1 / 16, indoor: true },
+  { goal: 'vegetables', name: 'Dwarf cherry tomato', icon: '🍅', sqft: 1, indoor: true },
+  { goal: 'vegetables', name: 'Bush beans', icon: '🫛', sqft: 1 / 9 },
+  { goal: 'vegetables', name: 'Carrot', icon: '🥕', sqft: 1 / 16 },
+  { goal: 'vegetables', name: 'Kale', icon: '🥦', sqft: 1 },
+  { goal: 'vegetables', name: 'Zucchini', icon: '🥒', sqft: 9, max: 2 },
+  { goal: 'fruits', name: 'Strawberry', icon: '🍓', sqft: 1 / 4, indoor: true },
+  { goal: 'fruits', name: 'Dwarf Meyer lemon (own pot)', icon: '🍋', sqft: 4, indoor: true, outdoor: false },
+  { goal: 'fruits', name: 'Blueberry bush', icon: '🫐', sqft: 9, max: 6 },
+  { goal: 'fruits', name: 'Raspberry canes', icon: '🌱', sqft: 4, max: 10 },
+  { goal: 'fruits', name: 'Dwarf apple tree', icon: '🍎', sqft: 64, max: 3 },
+  { goal: 'herbs', name: 'Basil', icon: '🌿', sqft: 1 / 4, indoor: true },
+  { goal: 'herbs', name: 'Parsley', icon: '🌿', sqft: 1 / 4, indoor: true },
+  { goal: 'herbs', name: 'Chives', icon: '🌱', sqft: 1 / 16, indoor: true },
+  { goal: 'herbs', name: 'Thyme', icon: '🌿', sqft: 1 / 4, indoor: true },
+  { goal: 'herbs', name: 'Mint (own pot, it spreads)', icon: '🌱', sqft: 1, indoor: true },
+  { goal: 'herbs', name: 'Rosemary', icon: '🌿', sqft: 1 },
+  { goal: 'flowers', name: 'Marigold', icon: '🌼', sqft: 1 / 4, indoor: true },
+  { goal: 'flowers', name: 'Nasturtium', icon: '🌸', sqft: 1 / 4, indoor: true },
+  { goal: 'flowers', name: 'Viola', icon: '🌸', sqft: 1 / 4, indoor: true },
+  { goal: 'flowers', name: 'Lavender', icon: '💜', sqft: 1 },
+  { goal: 'flowers', name: 'Zinnia', icon: '🌺', sqft: 1 / 4 },
+  { goal: 'flowers', name: 'Coneflower', icon: '🌸', sqft: 1 },
+];
+
+let goal = localStorage.getItem('goal');
+let lastGarden = null; // { greenM2, openM2 } from the last address search
+
+const spacing = p => p.sqft < 1 ? `${Math.round(1 / p.sqft)} per sq ft` : p.sqft === 1 ? '1 per sq ft' : `1 per ${p.sqft} sq ft (${Math.sqrt(p.sqft)}×${Math.sqrt(p.sqft)} ft)`;
+const listItems = plants => plants.map(p => `<li>${p.icon} ${p.name}: ${spacing(p)}</li>`).join('');
+
+// Plants for an indoor bed: anything that fits in one 1-ft square goes in the grid; bigger ones get their own pot.
+function suggestPlants(widthFt, lengthFt) {
+  const mine = PLANTS.filter(p => p.goal === goal && p.indoor);
+  return {
+    bed: mine.filter(p => p.sqft <= 1).map(p => ({ ...p, perSquare: Math.round(1 / p.sqft) })),
+    pots: mine.filter(p => p.sqft > 1),
+  };
+}
+
+function renderOutdoorSuggest() {
+  const box = $('siteSuggest');
+  box.hidden = !(goal && lastGarden);
+  if (box.hidden) return;
+  const g = GOALS[goal], plants = PLANTS.filter(p => p.goal === goal && p.outdoor !== false);
+  const greenSqft = lastGarden.greenM2 * 10.764;
+  let plan;
+  if (greenSqft < 32) {
+    plan = 'There isn\'t much open green ground on your lot, so start with containers on a patio or balcony, or try the Indoor tab.';
+  } else {
+    // shortcut: "use ~30% of the green space, max 200 sq ft" is a beginner rule of thumb, not a site survey.
+    const area = Math.min(greenSqft * 0.3, 200), beds = Math.max(1, Math.round(area / 32));
+    plan = `You have about ${Math.round(greenSqft)} sq ft of green ground. A manageable start is about ${Math.round(area)} sq ft: `
+      + `${beds} raised bed${beds > 1 ? 's' : ''} of 4×8 ft in the sunniest part of the green area on the blueprint.`;
+    const big = plants.filter(p => p.max);
+    if (big.length) plan += ' Typical household amounts (each takes its own space): ' + big.map(p => `${Math.max(1, Math.min(p.max, Math.floor(area / p.sqft)))} × ${p.name.toLowerCase()}`).join(', ') + '.';
+  }
+  box.innerHTML = `<h3>${g.icon} ${g.label} for your garden</h3><p>${plan}</p><ul>${listItems(plants)}</ul>`;
+}
+
+function setGoal(value) {
+  if (!GOALS[value]) return;
+  goal = value;
+  localStorage.setItem('goal', value);
+  $('goalBtn').textContent = `${GOALS[value].icon} Goal: ${GOALS[value].label} · change`;
+  updateBed();
+  renderOutdoorSuggest();
+}
+$('goalBtn').addEventListener('click', () => $('goalDialog').showModal());
+$('goalDialog').addEventListener('close', () => setGoal($('goalDialog').returnValue));
+
+function renderBed(w, h) {
+  const svg = $('bedBlueprint'), pad = .6;
+  svg.innerHTML = '';
+  svg.setAttribute('viewBox', `${-pad} ${-pad} ${w + pad * 2} ${h + pad * 2}`);
+  svg.style.maxHeight = '60vh';
+  const g = el('g', { stroke: '#dbe9ff', 'stroke-width': .02, 'stroke-opacity': .5 }, svg);
+  for (let x = 1; x < w; x++) el('line', { x1: x, y1: 0, x2: x, y2: h }, g);
+  for (let y = 1; y < h; y++) el('line', { x1: 0, y1: y, x2: w, y2: y }, g);
+  el('rect', { x: 0, y: 0, width: w, height: h, fill: 'none', stroke: '#ffd166', 'stroke-width': .05 }, svg);
+  const label = (x, y, txt, rot) => {
+    const t = el('text', { x, y, fill: '#8fb3e0', 'font-size': .28, 'text-anchor': 'middle', 'font-family': 'system-ui', transform: rot ? `rotate(-90 ${x} ${y})` : '' }, svg);
+    t.textContent = txt;
+  };
+  label(w / 2, -.2, w + ' ft');
+  label(-.2, h / 2, h + ' ft', true);
+
+  $('bedFacts').textContent = `${w * h} one-foot squares (${(w * h * 0.0929).toFixed(2)} m²).`;
+  const box = $('bedSuggest');
+  box.hidden = !goal;
+  if (!goal) return;
+
+  // Fill the squares round-robin so every suggested plant gets space.
+  const { bed, pots } = suggestPlants(w, h), counts = new Map();
+  for (let i = 0; i < w * h; i++) {
+    const p = bed[i % bed.length], x = i % w + .5, y = Math.floor(i / w) + .5;
+    const icon = el('text', { x, y: y + .05, 'font-size': .4, 'text-anchor': 'middle' }, svg);
+    icon.textContent = p.icon;
+    const n = el('text', { x, y: y + .38, fill: '#dbe9ff', 'font-size': .14, 'text-anchor': 'middle', 'font-family': 'system-ui' }, svg);
+    n.textContent = `×${p.perSquare}`;
+    counts.set(p, (counts.get(p) || 0) + p.perSquare);
+  }
+  box.innerHTML = `<h3>${GOALS[goal].icon} Planting plan for this bed</h3><ul>`
+    + [...counts].map(([p, n]) => `<li>${p.icon} ${n} × ${p.name.toLowerCase()}</li>`).join('') + '</ul>'
+    + (pots.length ? `<p style="margin-top:8px">Also grows well indoors in its own pot: ${pots.map(p => `${p.icon} ${p.name}`).join(', ')}.</p>` : '')
+    + '<p style="margin-top:8px;color:#4a5a6b">Indoors, place it in a south-facing window or under a grow light for 12–16 hours a day.</p>';
+}
+
+function updateBed() {
+  const custom = $('preset').value === 'custom';
+  $('customSize').hidden = !custom;
+  const [w, h] = custom
+    ? [$('w').value, $('h').value].map(v => Math.min(12, Math.max(1, Math.round(+v) || 1)))
+    : $('preset').value.split('x').map(Number);
+  renderBed(w, h);
+}
+$('indoorForm').addEventListener('input', updateBed);
+$('indoorForm').addEventListener('submit', e => e.preventDefault());
+if (goal) setGoal(goal); else { updateBed(); $('goalDialog').showModal(); }
+
+// self-check for the geometry helpers
+console.assert(pointInPolygon([0, 0], [[-1, -1], [1, -1], [1, 1], [-1, 1]]) && !pointInPolygon([2, 0], [[-1, -1], [1, -1], [1, 1], [-1, 1]]), 'pointInPolygon');
+console.assert(polygonArea([[0, 0], [4, 0], [4, 3], [0, 3]]) === 12, 'polygonArea');
+console.assert(fromWorldPx(...worldPx(47.73, -122.34)).every((v, i) => Math.abs(v - [47.73, -122.34][i]) < 1e-9), 'worldPx round trip');
+console.assert(isGreen(60, 140, 50) && !isGreen(120, 120, 120) && !isGreen(150, 100, 80), 'isGreen');
+console.assert(Object.keys(GOALS).every(gl => PLANTS.some(p => p.goal === gl && p.indoor && p.sqft <= 1)), 'every goal has indoor bed plants');
+</script>
+</body>
+</html>
